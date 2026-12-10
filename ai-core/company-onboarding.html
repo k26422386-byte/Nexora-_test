@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA — Créer mon espace entreprise</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,Arial,sans-serif;background:#0d1020;color:#f8f5ff}
+*{box-sizing:border-box}body{margin:0}header{padding:20px;background:#18152d;border-bottom:1px solid #3b3158;font-weight:800;letter-spacing:.06em}
+main{max-width:740px;padding:28px 18px;margin:0 auto}h1{font-size:clamp(26px,5vw,38px);margin:4px 0 12px}
+p{line-height:1.55;color:#c7cade}
+.panel{border:1px solid #454d68;background:#181d36;padding:21px;border-radius:16px;margin-top:18px}
+label{display:block;margin:14px 0 6px;font-size:14px;color:#e7dafa}
+input{display:block;width:100%;border-radius:10px;background:#0b1429;color:white;border:1px solid #66708d;font-size:16px;padding:13px}
+button{background:#7c3aed;color:white;border:0;border-radius:10px;padding:12px 17px;font-size:15px;font-weight:700;cursor:pointer;margin:13px 8px 0 0}
+button.secondary{background:#313c64}button:disabled{opacity:.5;cursor:wait}
+.status{border-left:3px solid #a78bfa;border-radius:6px;background:#10172d;min-height:50px;margin-top:15px;padding:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.notice{background:#302719;border:1px solid #a67d41;border-radius:10px;color:#ffe7b9;padding:14px}
+ul{padding-left:22px}li{margin:8px 0}a{color:#cdbdff}small{color:#b4bfd7}
+</style></head><body>
+<header>NEXORA <small>• configuration entreprise</small></header><main>
+<h1>Créer votre espace entreprise</h1>
+<p>Un espace indépendant pour vos prospects, votre assistant Jarvis et votre équipe.</p>
+<div class="notice"><strong>Laboratoire non publié.</strong> L'enregistrement est réel dans Supabase si vous utilisez cet écran avec un compte. Ne créez pas d'entreprises fictives dans votre compte réel.</div>
+<section class="panel">
+<h2>1. Mon compte</h2>
+<div id="session" role="status" class="status">Vérification de la connexion…</div>
+<label for="email">Adresse e-mail</label><input type="email" autocomplete="username" id="email" placeholder="nom@entreprise.fr"/>
+<label for="password">Mot de passe</label><input type="password" autocomplete="current-password" id="password" placeholder="Votre mot de passe"/>
+<button id="login" type="button">Se connecter</button><button id="logout" type="button" class="secondary">Se déconnecter</button>
+</section>
+<section class="panel">
+<h2>2. Créer l'entreprise</h2>
+<label for="companyName">Nom de l'entreprise</label>
+<input id="companyName" maxlength="120" placeholder="Nom de mon entreprise"/>
+<button id="createCompany" type="button" disabled>Créer mon espace</button>
+<div id="creationResult" role="status" class="status">Connectez-vous pour continuer.</div>
+</section>
+<section class="panel">
+<h2>3. Vérifier les enregistrements</h2>
+<button id="readCompanies" type="button" class="secondary" disabled>Relire mes espaces</button>
+<div id="readback" role="status" class="status">Aucune relecture effectuée.</div>
+</section>
+<p><a href="./connected-lab.html">Retour au laboratoire Jarvis</a></p>
+<p><small>Le serveur vérifie la session. La création de l'entreprise et l'adhésion propriétaire sont exécutées dans une seule transaction RPC Supabase soumise aux politiques RLS. Cet écran n'active aucun modèle d'IA.</small></p>
+</main>
+<script type="module">
+import {supabase,verifiedUser,signIn,signOut} from "./auth-client.mjs";
+const $=id=>document.getElementById(id);
+let verified=null,loading=false;
+function text(id,value){$(id).textContent=value}
+function syncButtons(){const allowed=Boolean(verified)&&!loading;$('createCompany').disabled=!allowed;$('readCompanies').disabled=!allowed;$('login').disabled=loading;$('logout').disabled=loading}
+async function refresh(){
+ try{verified=await verifiedUser();text('session',verified?'Compte confirmé par Supabase : '+verified.email:'Non connecté.')}
+ catch(e){verified=null;text('session','Impossible de vérifier le compte : '+e.message)}
+ syncButtons();
+}
+$('login').addEventListener('click',async()=>{
+ loading=true;syncButtons();
+ try{await signIn($('email').value.trim(),$('password').value);$('password').value='';await refresh()}
+ catch(e){text('session','Connexion impossible : '+e.message)}
+ finally{loading=false;syncButtons()}
+});
+$('logout').addEventListener('click',async()=>{
+ loading=true;syncButtons();
+ try{await signOut();verified=null;text('creationResult','Déconnecté.');text('readback','Données masquées.');await refresh()}
+ catch(e){text('session','Erreur de déconnexion : '+e.message)}
+ finally{loading=false;syncButtons()}
+});
+async function listCompanies(){
+ const user=await verifiedUser();
+ if(!user)throw new Error('Veuillez vous connecter.');
+ const {data:memberships,error:memberError}=await supabase.from('nexora_company_members')
+  .select('company_id,role,status').eq('user_id',user.id).order('created_at',{ascending:false});
+ if(memberError)throw memberError;
+ const ids=(memberships||[]).map(m=>m.company_id);
+ if(!ids.length){text('readback','Aucune entreprise associée à ce compte.');return []}
+ const {data:companies,error:companyError}=await supabase.from('nexora_companies')
+  .select('id,name,owner_id,created_at').in('id',ids);
+ if(companyError)throw companyError;
+ // Owner can read their enterprise details. Other roles may not access name in v1.
+ const rows=memberships.map(m=>{
+  const c=(companies||[]).find(c=>c.id===m.company_id);
+  return {company_id:m.company_id,name:c?.name??'Détails réservés au propriétaire',role:m.role,status:m.status,ownership_confirmed:c?.owner_id===user.id};
+ });
+ text('readback',rows.map(c=>c.name+' • '+c.role+' • '+c.status+' • '+c.company_id).join('\n'));
+ return rows;
+}
+$('readCompanies').addEventListener('click',async()=>{
+ loading=true;syncButtons();
+ try{await listCompanies()}
+ catch(e){text('readback','Lecture impossible : '+e.message)}
+ finally{loading=false;syncButtons()}
+});
+$('createCompany').addEventListener('click',async()=>{
+ const name=$('companyName').value.trim();
+ if(!name||name.length>120){text('creationResult','Nom obligatoire, 1 à 120 caractères.');return}
+ loading=true;syncButtons();text('creationResult','Demande envoyée au serveur…');
+ try{
+  verified=await verifiedUser();
+  if(!verified)throw new Error('Session expirée.');
+  const {data,error}=await supabase.rpc('nexora_create_company',{p_name:name});
+  if(error)throw error;
+  const created=Array.isArray(data)?data[0]:null;
+  if(!created?.company_id)throw new Error('Réponse du serveur incomplète. Vérifiez les enregistrements avant de réessayer.');
+  text('creationResult','Serveur : création acceptée. Entreprise : '+created.company_name+'. Vérification des données…');
+  const rows=await listCompanies();
+  const match=rows.find(m=>m.company_id===created.company_id && m.role==='owner' && m.status==='active' && m.ownership_confirmed);
+  text('creationResult',match?'VALIDÉ : entreprise et propriété enregistrées puis relues depuis Supabase.':'CRÉATION NON ENTIÈREMENT VÉRIFIÉE : contrôler les données avant de recommencer.');
+  if(match)$('companyName').value='';
+ }catch(e){text('creationResult','Échec ou résultat inconnu : '+e.message+'\nUtilisez « Relire mes espaces » avant de réessayer, pour éviter les doublons.')}
+ finally{loading=false;syncButtons()}
+});
+supabase.auth.onAuthStateChange(()=>{void refresh()});
+void refresh();
+</script></body></html>
