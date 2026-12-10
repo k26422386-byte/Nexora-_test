@@ -2,6 +2,10 @@ import {test, expect} from '@playwright/test';
 
 // Browser tests are entirely offline. They exercise the demo engine and layout,
 // not Supabase credentials, production RLS, or a hosted AI provider.
+test.beforeEach(async ({page}) => {
+ await page.route('https://esm.sh/**', route => route.abort());
+});
+
 test('demo Jarvis refuses unauthenticated internal access',async({page})=>{
  await page.goto('/ai-core/demo.html');
  await page.locator('#internalMessage').fill('Bonjour Jarvis');
