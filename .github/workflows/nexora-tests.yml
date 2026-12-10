@@ -1,0 +1,53 @@
+name: NEXORA - Tests locaux sans deploiement
+
+on:
+  push:
+    branches:
+      - develop-ai-core
+    paths:
+      - 'ai-core/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'playwright.config.mjs'
+      - '.github/workflows/nexora-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-local-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests Node et navigateurs (sans publication)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+    steps:
+      - name: Recuperer le code uniquement
+        uses: actions/checkout@v4
+      - name: Configurer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Installer les dependances de test
+        run: npm install --no-audit --no-fund --package-lock=false --ignore-scripts
+      - name: Executer les tests unitaires
+        run: npm run test:unit
+      - name: Installer Chromium pour Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Tester les pages localement (PC et Android simule)
+        run: npm run test:browser
+      - name: Conserver le rapport uniquement en cas d'echec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-nexora-tests
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 3
+          if-no-files-found: ignore
