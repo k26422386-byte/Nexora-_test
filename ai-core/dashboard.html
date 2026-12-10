@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA — Tableau de bord entreprise (développement)</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color-scheme:dark;background:#0d1021;color:#f5f4ff}
+*{box-sizing:border-box}body{margin:0}header{padding:20px max(16px,calc((100vw - 1050px)/2));border-bottom:1px solid #3c4262;background:#18152f;display:flex;justify-content:space-between;gap:10px}
+header strong{font-size:22px;color:#d4c3ff}header span{color:#b6afd8;font-size:12px}
+main{max-width:1050px;margin:auto;padding:25px 16px 55px}h1{font-size:clamp(26px,4vw,38px);margin:0 0 8px}h2{font-size:20px;margin:0 0 12px}p{color:#c4c9df;line-height:1.55}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}.panel{background:#1a1e39;border:1px solid #3b4261;border-radius:15px;padding:22px;min-width:0}
+label{display:block;margin:12px 0 6px;color:#e7d9ff;font-size:14px}
+input,select,textarea{background:#10152b;border:1px solid #666e8c;border-radius:10px;padding:12px;color:#fff;width:100%;font:16px system-ui}
+textarea{min-height:95px;resize:vertical}
+button{border:0;background:#7c3aed;color:white;border-radius:10px;padding:12px 15px;font-weight:700;cursor:pointer;margin:9px 7px 0 0}
+button.secondary{background:#354067}button:disabled{opacity:.5;cursor:not-allowed}
+.status,.reply{border:1px solid #41496b;background:#11172e;padding:12px;border-radius:9px;overflow-wrap:anywhere;white-space:pre-wrap;min-height:54px;margin-top:12px}
+.alert{padding:13px;border:1px solid #af8b4e;background:#302515;border-radius:10px;color:#ffe5bb;margin:17px 0}
+a{color:#ccbaff}.links{display:flex;gap:16px;flex-wrap:wrap}
+small{color:#aeb4ca}
+@media(max-width:780px){.grid{grid-template-columns:1fr}.panel{padding:16px}}
+</style></head><body>
+<header><strong>NEXORA</strong><span>Développement privé — non publié</span></header>
+<main><h1>Tableau de bord entreprise</h1>
+<p>Un seul espace pour sélectionner votre entreprise, consulter vos prospects autorisés et préparer l'assistant Jarvis.</p>
+<div class="alert"><strong>Prototype de développement :</strong> les données affichées proviennent de Supabase et les droits RLS s'appliquent. Jarvis fournit uniquement des réponses prédéfinies sans intelligence générative. Ne saisissez pas de données sensibles dans le chat de démonstration.</div>
+<div class="links"><a href="./company-onboarding.html">Créer une entreprise</a><a href="./connected-lab.html">Laboratoire Jarvis et chatbot</a></div>
+<div class="grid">
+<section class="panel"><h2>1. Mon compte</h2>
+<div class="status" id="authStatus" role="status">Vérification de la session…</div>
+<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" placeholder="nom@entreprise.fr">
+<label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password" placeholder="Mot de passe">
+<button id="login">Se connecter</button><button id="logout" class="secondary">Se déconnecter</button>
+</section>
+<section class="panel"><h2>2. Choisir mon entreprise</h2>
+<label for="companies">Entreprises autorisées</label><select id="companies" disabled><option value="">Connectez-vous</option></select>
+<button id="reload" class="secondary" disabled>Actualiser mes entreprises</button>
+<div class="status" id="companyInfo" role="status">Aucune entreprise sélectionnée.</div>
+</section>
+<section class="panel"><h2>3. Mes prospects</h2>
+<button id="leadsButton" disabled>Charger les prospects</button>
+<div class="status" id="leadsInfo" role="status">Sélectionnez une entreprise.</div>
+</section>
+<section class="panel"><h2>4. Jarvis</h2>
+<p>Mode démonstration : aucune donnée client n'est envoyée à un fournisseur d'IA.</p>
+<label for="prompt">Ma demande</label><textarea id="prompt" maxlength="5000" placeholder="Bonjour Jarvis"></textarea>
+<button id="jarvisButton" disabled>Interroger Jarvis</button>
+<div class="reply" id="jarvisAnswer" role="status">Connectez-vous et sélectionnez votre entreprise.</div>
+</section>
+</div>
+<p><small>Tests attendus : session vérifiée → appartenance active à une entreprise → demande de lecture → réponse Supabase → relecture. Aucun accès serveur métier privilégié et aucun envoi de message automatisé.</small></p>
+</main>
+<script type="module">
+import {supabase, verifiedUser, signIn, signOut} from "./auth-client.mjs";
+import {listMyCompanies, readCompanyLeads} from "./workspace.mjs";
+import {createAICore, ROLES} from "./core.mjs";
+import {demoModel} from "./demo-model.mjs";
+const $=id=>document.getElementById(id);
+const core=createAICore({adapter:demoModel,getKnowledge:async()=>[]});
+let user=null,companies=[],chosen="",busy=false,epoch=0;
+function status(id,s){$(id).textContent=s}
+function selected(){return companies.find(c=>c.id===chosen)}
+function sync(){
+ const auth=Boolean(user)&&!busy, allowed=auth&&Boolean(selected());
+ $('login').disabled=busy;$('logout').disabled=busy;
+ $('companies').disabled=!auth;$('reload').disabled=!auth;
+ $('leadsButton').disabled=!allowed;$('jarvisButton').disabled=!allowed;
+}
+function resetCompany(){
+ companies=[];chosen="";$('companies').replaceChildren(new Option("Aucune entreprise sélectionnée",""));
+ status('companyInfo',"Aucune entreprise sélectionnée.");status('leadsInfo',"Sélectionnez une entreprise.");
+ status('jarvisAnswer',"Connectez-vous et sélectionnez votre entreprise.");sync();
+}
+async function refreshSession(){
+ const run=++epoch;
+ try{
+  const found=await verifiedUser();
+  if(run!==epoch)return;
+  if(user?.id!==found?.id)resetCompany();
+  user=found;status('authStatus',found?"Compte vérifié : "+found.email:"Non connecté.");
+  if(found)await loadCompanies(run);
+ }catch(e){if(run===epoch){user=null;resetCompany();status('authStatus',"Session indisponible : "+e.message)}}
+ finally{sync()}
+}
+async function loadCompanies(run=epoch){
+ if(!user)return;
+ const result=await listMyCompanies();
+ if(run!==epoch)return;
+ companies=result;const previous=chosen;
+ const select=$('companies');select.replaceChildren(new Option("Choisir une entreprise",""));
+ for(const c of result)select.add(new Option(c.name+" — "+c.role,c.id));
+ chosen=result.some(c=>c.id===previous)?previous:"";select.value=chosen;
+ status('companyInfo',!result.length?"Aucune entreprise enregistrée. Utilisez « Créer une entreprise ».":result.length+" entreprise(s) autorisée(s).");
+ status('leadsInfo',"Choisissez votre entreprise puis chargez ses prospects.");
+ sync();
+}
+$('login').addEventListener('click',async()=>{
+ busy=true;sync();
+ try{await signIn($('email').value.trim(),$('password').value);$('password').value="";await refreshSession()}
+ catch(e){status('authStatus',"Connexion refusée : "+e.message)}
+ finally{busy=false;sync()}
+});
+$('logout').addEventListener('click',async()=>{
+ busy=true;sync();
+ try{await signOut();epoch++;user=null;resetCompany();status('authStatus',"Déconnecté.");}
+ catch(e){status('authStatus',"Déconnexion impossible : "+e.message)}
+ finally{busy=false;sync()}
+});
+$('reload').addEventListener('click',async()=>{
+ busy=true;sync();try{await refreshSession()}catch(e){status('companyInfo',"Erreur : "+e.message)}finally{busy=false;sync()}
+});
+$('companies').addEventListener('change',()=>{
+ chosen=$('companies').value;
+ const c=selected();
+ status('companyInfo',c?c.name+" • rôle : "+c.role+" • accès : "+c.status:"Aucune entreprise sélectionnée.");
+ status('leadsInfo',"Chargement nécessaire pour cette entreprise.");
+ status('jarvisAnswer',"Jarvis prêt en mode démonstration.");
+ sync();
+});
+$('leadsButton').addEventListener('click',async()=>{
+ const requested=chosen,requestEpoch=epoch;
+ busy=true;sync();status('leadsInfo',"Requête envoyée à Supabase…");
+ try{
+  const leads=await readCompanyLeads(requested);
+  if(requestEpoch!==epoch||chosen!==requested)return;
+  status('leadsInfo',leads.length
+   ? "Réponse Supabase : "+leads.length+" prospect(s).\n"+leads.map(x=>x.title+" • "+x.id).join("\n")
+   : "Réponse Supabase : aucun prospect pour cette entreprise.");
+ }catch(e){status('leadsInfo',"Lecture refusée ou indisponible : "+e.message)}
+ finally{busy=false;sync()}
+});
+$('jarvisButton').addEventListener('click',async()=>{
+ const requested=chosen,requestEpoch=epoch;
+ busy=true;sync();
+ try{
+  // Reconfirm session and membership for each internal demo query.
+  const current=await verifiedUser();
+  if(!current||current.id!==user?.id)throw new Error("Session non valide.");
+  const permitted=await listMyCompanies();
+  if(!permitted.some(c=>c.id===requested&&c.status==="active"))throw new Error("Entreprise non autorisée.");
+  const result=await core.respond({role:ROLES.INTERNAL,authenticated:true,tenantId:requested,message:$('prompt').value,action:"answer_faq"});
+  if(requestEpoch===epoch&&chosen===requested)status('jarvisAnswer',result.ok?result.response:"Refus : "+result.reason);
+ }catch(e){status('jarvisAnswer',"Demande refusée : "+e.message)}
+ finally{busy=false;sync()}
+});
+supabase.auth.onAuthStateChange(()=>{void refreshSession()});
+void refreshSession();
+</script>
+</body></html>
