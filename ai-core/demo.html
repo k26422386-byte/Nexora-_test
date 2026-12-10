@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA — Laboratoire IA privé</title>
+<style>
+:root{font-family:system-ui,sans-serif;color-scheme:dark;background:#0e1021;color:#f6f5ff}*{box-sizing:border-box}
+body{margin:0}header{padding:22px 5%;border-bottom:1px solid #323653;background:#15172e}
+header strong{color:#cab8ff;font-size:22px}main{max-width:1020px;margin:0 auto;padding:24px 16px 50px}
+h1{font-size:clamp(24px,4vw,38px);margin:0 0 10px}p{color:#c7cce1;line-height:1.5}
+.alert{border:1px solid #bc965c;background:#30261b;color:#ffe2a7;padding:15px;border-radius:12px;margin:20px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.panel{background:#191d37;border:1px solid #353957;border-radius:16px;padding:22px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.head h2{font-size:20px;margin:0}.pill{font-size:11px;background:#372d58;color:#e9daff;border-radius:30px;padding:5px 9px}
+label{display:block;font-size:14px;margin:14px 0 5px;color:#d8dcf3}
+textarea,select{width:100%;background:#101529;border:1px solid #59617d;color:#fff;font:16px system-ui;border-radius:10px;padding:12px}
+textarea{min-height:100px;resize:vertical}
+button{width:100%;border:0;border-radius:10px;background:#7c3aed;color:white;font:600 16px system-ui;padding:13px;cursor:pointer;margin:14px 0 0}
+button:disabled{opacity:.65;cursor:wait}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #d8b4fe}
+.reply{margin:14px 0 0;min-height:85px;padding:15px;border:1px solid #454b6f;background:#11172e;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.check{display:flex;gap:10px;align-items:center;margin:12px 0;color:#dce2f4}
+.check input{width:18px;height:18px}
+small{color:#b6bcd4}a{color:#c5b4ff}code{color:#e6b7ff}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.panel{padding:17px}}
+</style>
+</head>
+<body>
+<header><strong>NEXORA</strong> <span class="pill">AI Core • Laboratoire</span></header>
+<main>
+<h1>Jarvis et chatbot, un même moteur</h1>
+<p>Simulation locale connectée aux modules <code>core.mjs</code> et <code>demo-model.mjs</code>. Aucun fournisseur externe, aucune clé API ni donnée client ne sont nécessaires.</p>
+<div class="alert"><strong>Attention — prototype de conception.</strong> Il ne s'agit pas d'un véritable modèle génératif. L'accès interne est simulé sur cet écran : il ne constitue aucune authentification réelle. N'utilisez aucune donnée confidentielle. Aucune information n'est envoyée à Supabase.</div>
+<div class="grid">
+<section class="panel">
+  <div class="head"><h2>Jarvis — Équipe commerciale</h2><span class="pill">Privé (simulé)</span></div>
+  <p>Préparer des actions commerciales et tester la nécessité d'une session interne.</p>
+  <label class="check"><input type="checkbox" id="session"> Simuler une session interne autorisée</label>
+  <label class="check"><input type="checkbox" id="approval"> Simuler l'accord pour une action</label>
+  <label for="internalAction">Action</label>
+  <select id="internalAction">
+    <option value="answer_faq">Question générale</option>
+    <option value="draft_followup">Préparer une relance</option>
+    <option value="review_lead">Analyser un prospect</option>
+  </select>
+  <label for="internalMessage">Message</label>
+  <textarea id="internalMessage" maxlength="5000" placeholder="Que devons-nous faire aujourd'hui ?"></textarea>
+  <button type="button" id="askInternal">Interroger Jarvis</button>
+  <div id="internalResponse" class="reply" role="status" aria-live="polite">En attente…</div>
+</section>
+<section class="panel">
+  <div class="head"><h2>Chatbot — Visiteur</h2><span class="pill">Public (simulé)</span></div>
+  <p>Tester les demandes des visiteurs sans autoriser l'accès aux dossiers privés.</p>
+  <label class="check"><input type="checkbox" id="consent"> Simuler le consentement pour une action</label>
+  <label for="publicAction">Action</label>
+  <select id="publicAction">
+    <option value="answer_faq">Question générale</option>
+    <option value="capture_lead">Préparer la collecte d'un contact</option>
+    <option value="request_appointment">Préparer un rendez-vous</option>
+    <option value="review_lead">Essayer une action privée (doit être refusée)</option>
+  </select>
+  <label for="publicMessage">Message</label>
+  <textarea id="publicMessage" maxlength="5000" placeholder="Bonjour, je souhaite obtenir des informations"></textarea>
+  <button type="button" id="askPublic">Interroger le chatbot</button>
+  <div id="publicResponse" class="reply" role="status" aria-live="polite">En attente…</div>
+</section>
+</div>
+<p><small>Le modèle de démonstration retourne des réponses prédéfinies. Les rôles et accords sont uniquement des scénarios de test, jamais des preuves d'autorisation. Avant connexion réelle : authentification côté serveur, isolation des entreprises et vérification explicite des droits.</small></p>
+</main>
+<script type="module">
+import { createAICore, ROLES } from './core.mjs';
+import { demoModel } from './demo-model.mjs';
+const $=id=>document.getElementById(id);
+const engine=createAICore({
+  adapter:demoModel,
+  async getKnowledge({scope}) {return scope==='public'?[{title:'Accueil',public:true}]:[{title:'Espace interne de démonstration',public:false}];}
+});
+const reasons={unknown_role:'Rôle inconnu.',authentication_required:'Accès refusé : une session interne est nécessaire.',action_not_allowed:'Accès refusé : cette action est réservée à l’entreprise.',approval_required:'Une validation est nécessaire.',invalid_message:'Écrivez un message valide.',tenant_required:'Entreprise non définie.',model_unavailable:'Modèle indisponible.'};
+async function send(kind){
+ const internal=kind==='internal',button=$(internal?'askInternal':'askPublic');
+ const target=$(internal?'internalResponse':'publicResponse');
+ button.disabled=true;target.textContent='Traitement local…';
+ try{
+ const result=await engine.respond({
+ role:internal?ROLES.INTERNAL:ROLES.VISITOR,
+ authenticated:internal&&$('session').checked,
+ approved:internal?$('approval').checked:$('consent').checked,
+ action:$(internal?'internalAction':'publicAction').value,
+ message:$(internal?'internalMessage':'publicMessage').value,
+ tenantId:'LOCAL_DEMO_ONLY'
+ });
+ target.textContent=result.ok?result.response+'\n\nModèle : '+result.model+' • Action extérieure effectuée : non':'Refus : '+(reasons[result.reason]??result.reason);
+ }catch(err){target.textContent='Erreur de démonstration : '+String(err.message||err)}finally{button.disabled=false}
+}
+$('askInternal').addEventListener('click',()=>send('internal'));
+$('askPublic').addEventListener('click',()=>send('public'));
+</script>
+</body></html>
