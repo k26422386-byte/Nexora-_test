@@ -59,7 +59,7 @@ test('development dashboard navigation points to real source pages',async({page}
  await expect(page.getByRole('heading',{name:'Créer votre espace entreprise'})).toBeVisible();
  await page.getByRole('link',{name:'Retour au laboratoire Jarvis'}).click();
  await expect(page).toHaveURL(/\/ai-core\/connected-lab\.html$/);
- await expect(page.getByRole('heading',{name:'Jarvis \+ Chatbot'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Jarvis + Chatbot'})).toBeVisible();
 });
 
 test('dashboard does not expose business actions without a session',async({page})=>{
