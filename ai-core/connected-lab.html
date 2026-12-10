@@ -1,0 +1,91 @@
+<!doctype html><html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA — Laboratoire connecté</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,Arial,sans-serif;background:#0c1021;color:#f6f4ff}
+*{box-sizing:border-box}body{margin:0}main{max-width:930px;margin:auto;padding:28px 16px 45px}
+header{padding:20px;background:#19152d;border-bottom:1px solid #41325f;font-weight:800;letter-spacing:1px}
+h1{font-size:clamp(25px,4vw,39px)}h2{font-size:21px}
+p{line-height:1.5;color:#c3c6da}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.panel{background:#1a1e35;border:1px solid #404760;border-radius:16px;padding:21px}
+label{display:block;margin-top:13px;color:#ebddff;font-size:14px}
+input,textarea,select{width:100%;background:#11162b;border:1px solid #5d6581;border-radius:9px;color:white;padding:12px;font-size:16px;margin-top:5px}
+textarea{min-height:110px}button{border:0;border-radius:10px;background:#7c3aed;color:white;font-weight:650;font-size:15px;padding:12px;margin-top:12px;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}.row{display:flex;flex-wrap:wrap;gap:8px}
+.status,.answer{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:9px;background:#10172c;border:1px solid #39445e;padding:12px;margin-top:14px;min-height:54px}
+.notice{background:#332716;border:1px solid #c49d62;border-radius:12px;padding:13px;color:#ffdfad}
+small{color:#afb7cc}.muted{color:#bac0d6}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.panel{padding:16px}}
+</style></head><body>
+<header>NEXORA <small>• laboratoire interne — non publié</small></header><main>
+<h1>Jarvis + Chatbot : laboratoire connecté</h1>
+<p>Le chatbot garde des réponses de démonstration. Jarvis demande maintenant une session Supabase vérifiée avant toute réponse. Aucune requête d'IA payante n'est utilisée.</p>
+<div class="notice">Ce laboratoire est un banc d'essai, pas une interface prête pour les clients. Le contrôle de session est réel, mais l'accès aux connaissances d'entreprise et les actions sensibles ne sont pas encore branchés à un serveur d'autorisation. Ne saisir aucune donnée sensible.</div>
+<div class="grid">
+<section class="panel"><h2>Jarvis — Espace interne</h2>
+<div id="session" class="status" role="status">Vérification de session…</div>
+<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" placeholder="Votre adresse">
+<label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password" placeholder="Mot de passe">
+<div class="row"><button id="login" type="button">Se connecter</button><button id="logout" type="button">Se déconnecter</button><button id="read" type="button">Vérifier mon profil</button></div>
+<div id="profile" class="status" role="status">Profil non chargé.</div>
+<label for="imsg">Demande interne</label><textarea id="imsg" maxlength="5000" placeholder="Bonjour Jarvis"></textarea>
+<button id="ask" type="button" disabled>Interroger Jarvis</button>
+<div id="internalAnswer" class="answer" role="status">Connexion nécessaire.</div>
+</section>
+<section class="panel"><h2>Chatbot — Visiteur</h2>
+<p>Accès public en mode démonstration uniquement.</p>
+<label for="action">Action</label><select id="action"><option value="answer_faq">Question générale</option><option value="review_lead">Tentative d'accès privé (refus attendu)</option><option value="capture_lead">Collecte de prospect (autorisation requise)</option></select>
+<label for="pmsg">Demande visiteur</label><textarea id="pmsg" maxlength="5000" placeholder="Bonjour"></textarea>
+<button id="visitorAsk" type="button">Interroger le chatbot</button>
+<div id="visitorAnswer" class="answer" role="status">En attente.</div>
+</section></div>
+<p><small>Les appels de données personnelles passent par les politiques RLS Supabase. Un navigateur ne peut pas à lui seul attribuer un rôle d'entreprise sécurisé ; cette étape viendra avec le serveur métier.</small></p>
+</main>
+<script type="module">
+import {createAICore, ROLES} from './core.mjs';
+import {demoModel} from './demo-model.mjs';
+import {supabase,verifiedUser,signIn,signOut,myProfile} from './auth-client.mjs';
+const $=id=>document.getElementById(id);
+const core=createAICore({adapter:demoModel,getKnowledge:async ({scope})=>scope==='public'?[{text:'Démonstration publique'}]:[]});
+let active=false;
+function show(e,s){$(e).textContent=s}
+async function refresh(){
+  try{
+    const user=await verifiedUser();
+    active=Boolean(user);
+    show('session',user?'Session Supabase vérifiée : '+user.email:'Non connecté.');
+  }catch(err){active=false;show('session','Session indisponible : '+err.message)}
+  $('ask').disabled=!active;
+  if(!active)show('profile','Profil non chargé.');
+}
+$('login').addEventListener('click',async()=>{
+  $('login').disabled=true;
+  try{await signIn($('email').value.trim(),$('password').value);$('password').value='';await refresh()}
+  catch(e){show('session','Connexion refusée : '+e.message)}
+  finally{$('login').disabled=false}
+});
+$('logout').addEventListener('click',async()=>{
+  try{await signOut();await refresh();show('internalAnswer','Déconnecté.');$('password').value='';}
+  catch(e){show('session','Erreur : '+e.message)}
+});
+$('read').addEventListener('click',async()=>{
+  try{const p=await myProfile();show('profile','Profil relu du serveur : '+(p.full_name||'Sans nom')+' • langue : '+p.language)}
+  catch(e){show('profile','Impossible de relire : '+e.message)}
+});
+$('ask').addEventListener('click',async()=>{
+ $('ask').disabled=true;
+ try{
+   const user=await verifiedUser();
+   if(!user) {active=false;show('internalAnswer','Session non valide.');return}
+   const res=await core.respond({role:ROLES.INTERNAL,authenticated:true,tenantId:'LOCAL_DEMO_ONLY',message:$('imsg').value,action:'answer_faq'});
+   show('internalAnswer',res.ok?res.response:'Refus : '+res.reason);
+ }catch(e){show('internalAnswer','Erreur : '+e.message)}
+ finally{await refresh()}
+});
+$('visitorAsk').addEventListener('click',async()=>{
+  const res=await core.respond({role:ROLES.VISITOR,tenantId:'LOCAL_DEMO_ONLY',message:$('pmsg').value,action:$('action').value});
+  show('visitorAnswer',res.ok?res.response:'Refus : '+res.reason);
+});
+supabase.auth.onAuthStateChange(()=>{void refresh()});
+void refresh();
+</script></body></html>
