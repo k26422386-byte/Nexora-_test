@@ -1,0 +1,14 @@
+{
+  "name": "nexora-ai-core-validation",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-only verification of NEXORA AI Core (no hosting, no real customer data)",
+  "scripts": {
+    "test:unit": "node --test ai-core/core.test.mjs ai-core/tenant-gateway.test.mjs",
+    "test:browser": "playwright test",
+    "test": "npm run test:unit && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
